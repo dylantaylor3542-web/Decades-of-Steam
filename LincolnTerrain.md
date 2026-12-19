@@ -1,0 +1,5 @@
+# Lincoln terrain preview
+In Unity open a fresh Basic URP scene, then select Decades of Steam > Create Lincoln Terrain. Save as a new scene. Frame the selected terrain with F. Increase camera far clipping for long views. The main camera may start underground. The editor command creates a terrain asset and collider. Undo removes the object but leaves its saved asset.
+
+Modern approximation for 1930 planning only. No buildings or roads. Mapzen Terrain Tiles via AWS Open Data, Terrarium zoom 12, x 2041–2042, y 1329–1330. https://registry.opendata.aws/terrain-tiles/ • https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+Check underlying data attribution before distribution. Estimated British National Grid centre E497015 N371035 from the map finder grid. Unverified sheet alignment. East +X, north +Z. Width 4828.032 m. Bilinear samples every 18.8595 m from roughly 23 m source pixels. Base64 little-endian uint16 rows from southwest going east then north. Metres = value / 512 - 16. Replace with surveyed ground data before laying track or calibrating gradients.
