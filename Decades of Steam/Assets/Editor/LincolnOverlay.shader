@@ -1,12 +1,13 @@
 Shader "Hidden/DecadesOfSteam/LincolnOverlay"
 {
+    Properties { [HideInInspector] _DepthTest ("Depth test", Float) = 4 }
     SubShader
     {
         Pass
         {
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
-            ZTest LEqual
+            ZTest [_DepthTest]
             Cull Off
             Offset -2, -2
             CGPROGRAM

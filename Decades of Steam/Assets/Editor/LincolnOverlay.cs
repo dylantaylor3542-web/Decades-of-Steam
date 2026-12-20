@@ -91,6 +91,10 @@ internal sealed class LincolnOverlay : EditorWindow
     {
         if (!visible || !terrain || !mesh || !ink || Event.current.type!=EventType.Repaint) return;
         var size = terrain.terrainData.size;
+        // At map scale Unity simplifies the terrain independently of our reference mesh.
+        // In plan view draw over it, but preserve occlusion when inspecting slopes.
+        bool topDown = Vector3.Dot(view.camera.transform.forward, Vector3.down) > 0.999f;
+        ink.SetInt("_DepthTest", (int)(topDown ? CompareFunction.Always : CompareFunction.LessEqual));
         ink.SetVector("_Align",new Vector4(east/size.x,north/size.z,angle*Mathf.Deg2Rad,opacity));
         if (ink.SetPass(0)) Graphics.DrawMeshNow(mesh,terrain.transform.localToWorldMatrix);
     }
