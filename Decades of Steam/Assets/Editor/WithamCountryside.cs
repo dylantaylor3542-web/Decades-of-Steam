@@ -10,6 +10,7 @@ internal sealed class WithamCountryside
 {
     const string Folder = "Assets/WithamStudy";
     const string ScenePath = Folder + "/WithamStudy.unity";
+    const string NativeRoot = "Witham native planting";
     const string Ground = "Lincoln 1930 - terrain preview";
     const string River = "River Witham - east reach";
     const float Water = 3.13f;
@@ -76,6 +77,23 @@ internal sealed class WithamCountryside
                 }
                 finally { EditorUtility.ClearProgressBar(); }
             }
+        }
+        var old = GameObject.Find("Witham planting - illustrative");
+        if(old && !GameObject.Find(NativeRoot) && SceneManager.GetActiveScene().path==ScenePath &&
+            EditorUtility.DisplayDialog("Witham","Add native planting and disable the old vegetation group? Save the scene if you want to keep the change.","Update planting","Cancel"))
+        {
+            var study=new WithamCountryside();
+            study.terrain=GameObject.Find(Ground).GetComponent<Terrain>();
+            study.origin=study.terrain.transform.position;
+            study.data=study.terrain.terrainData;
+            study.width=study.data.size.x;
+            study.banks=GameObject.Find(River).GetComponent<MeshFilter>().sharedMesh.vertices;
+            var planting=study.Plant();
+            Undo.RegisterCreatedObjectUndo(planting,"Add native vegetation");
+            Undo.RecordObject(old,"Disable original vegetation");
+            old.SetActive(false);
+            EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
+            AssetDatabase.SaveAssets();
         }
         foreach(var window in Resources.FindObjectsOfTypeAll<LincolnOverlay>()) window.Close();
         Selection.activeGameObject=null;
@@ -190,7 +208,7 @@ internal sealed class WithamCountryside
     readonly List<Vector3> verts=new List<Vector3>();
     readonly List<Vector2> uv=new List<Vector2>();
     readonly List<int> faces=new List<int>();
-    void V(Vector3 p,int shade) { verts.Add(p); uv.Add(new Vector2((shade+.5f)/8,.5f)); }
+    void V(Vector3 p,int shade) { verts.Add(p); uv.Add(new Vector2((shade+.5f)/12,.5f)); }
     void Tri(int a,int b,int c) { faces.Add(a);faces.Add(b);faces.Add(c); }
     void Stem(Vector3 root,Vector3 end,float radius,int shade)
     {
@@ -225,21 +243,64 @@ internal sealed class WithamCountryside
             for(int k=0;k<2;k++,a+=8,b+=8){ Tri(a,a+8,b); Tri(b,a+8,b+8); }
         }
     }
-    void Tree(Vector3 p,float h)
+    // Grey willow (Salix cinerea): low, spreading, many stems, grey-green foliage.
+    void GreyWillow(Vector3 p,float h)
+    {
+        for(int i=0;i<8;i++)
+        {
+            float a=i*2.4f;
+            var v=new Vector3(Mathf.Sin(a),0,Mathf.Cos(a));
+            var end=p+h*(v*R(.15f,.51f)+Vector3.up*R(.48f,.82f));
+            Stem(p-Vector3.up*.2f,end,h*.024f,0);
+            Crown(end,h*R(.23f,.34f),8+i%2);
+            Crown(end+v*h*.19f-Vector3.up*h*.13f,h*.21f,8);
+        }
+        Crown(p+Vector3.up*h*.8f,h*.29f,9);
+    }
+    // Common alder (Alnus glutinosa): upright leader, tapering crown.
+    void Alder(Vector3 p,float h)
     {
         p.y-=.35f;
         Stem(p,p+Vector3.up*h*.75f,h*.034f,0);
         for(int j=0;j<9;j++)
         {
             float a=j*2.4f;
-            var end=p+new Vector3(Mathf.Cos(a)*.19f,.50f+.045f*j,Mathf.Sin(a)*.19f)*h;
+            float spread=.21f-.016f*j;
+            var end=p+new Vector3(Mathf.Cos(a)*spread,.42f+.062f*j,Mathf.Sin(a)*spread)*h;
             Stem(p+Vector3.up*h*(.26f+.04f*j),end,h*.013f,0);
             Crown(end,h*R(.13f,.23f),j<4?1:2);
             for(int k=0;k<5;k++) Crown(end+new Vector3(R(-.13f,.13f),R(-.07f,.13f),R(-.13f,.13f))*h,h*R(.07f,.14f),rng.Next(1,4));
         }
         Crown(p+Vector3.up*h*.88f,h*.2f,3);
     }
-    void Tuft(Vector3 p,float h,int count)
+    // Common reed (Phragmites australis): jointed culms, alternate leaves and plumes.
+    void CommonReed(Vector3 p,float h)
+    {
+        var side=new Vector3(.016f,0,.014f);
+        var top=p+new Vector3(R(-.11f,.11f),h,R(-.09f,.09f));
+        int start=verts.Count;
+        V(p-side,5); V(p+side,5); V(top,5); Tri(start,start+1,start+2);
+        float angle=R(0,6.28f);
+        var dir=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
+        for(int i=0;i<4;i++)
+        {
+            var leaf=Vector3.Lerp(p,top,.28f+i*.155f);
+            var mid=leaf+dir*.18f+Vector3.up*.12f;
+            int k=verts.Count;
+            V(leaf,4); V(mid-Vector3.up*.023f,5); V(mid+Vector3.up*.023f,5);
+            V(leaf+dir*R(.32f,.49f)+Vector3.up*R(-.09f,.11f),7);
+            Tri(k,k+1,k+2); Tri(k+1,k+3,k+2);
+            dir=-dir;
+        }
+        if(R(0,1)>.55f)
+        {
+            int k=verts.Count;
+            V(top-Vector3.up*.06f,10); V(top+dir*.056f,10);
+            V(top+Vector3.up*.24f+dir*.08f,10); Tri(k,k+1,k+2);
+        }
+    }
+    // Tufted hair-grass (Deschampsia cespitosa) above the wet margin.
+    void HairGrass(Vector3 p,float h,int count)
     {
         for(int i=0;i<count;i++)
         {
@@ -253,19 +314,22 @@ internal sealed class WithamCountryside
             Tri(j,j+1,j+2);
         }
     }
-    void Plant()
+    GameObject Plant()
     {
-        var palette=new Texture2D(8,1,TextureFormat.RGBA32,false){ filterMode=FilterMode.Point };
-        var colours=new Color[8];
+        var palette=new Texture2D(12,1,TextureFormat.RGBA32,false){ filterMode=FilterMode.Point };
+        var colours=new Color[12];
         int index=0;
-        foreach(var hex in new[]{"#594332","#354624","#536831","#74843E","#4D5725","#879348","#B49D55","#A5AA62"})
+        foreach(var hex in new[]{"#594332","#354624","#536831","#74843E","#4D5725","#879348","#B49D55","#A5AA62","#607349","#87966B","#98714C","#475829"})
             ColorUtility.TryParseHtmlString(hex,out colours[index++]);
         palette.SetPixels(colours); palette.Apply();
-        Save(palette,"HedgerowColours.asset");
+        string sub=AssetDatabase.GenerateUniqueAssetPath(Folder+"/NativePlanting");
+        AssetDatabase.CreateFolder(Folder,Path.GetFileName(sub));
+        string prefix=Path.GetFileName(sub)+"/";
+        Save(palette,prefix+"HedgerowColours.asset");
         var mat=new Material(Shader.Find("Universal Render Pipeline/Lit"));
         mat.SetTexture("_BaseMap",palette); mat.SetFloat("_Smoothness",.06f); mat.SetFloat("_Cull",0);
-        Save(mat,"Foliage.mat");
-        var root=new GameObject("Witham planting - illustrative");
+        Save(mat,prefix+"Foliage.mat");
+        var root=new GameObject(NativeRoot);
         for(int section=0;section<8;section++)
         {
             float begin=1530+section*96;
@@ -281,13 +345,16 @@ internal sealed class WithamCountryside
                         {
                             float z=bank+sign*R(-2.8f,.6f);
                             float y=Height(x,z);
-                            if(y>3.01f && y<4.7f) Tuft(new Vector3(x,y,z),R(.75f,1.68f),8);
+                            if(y>=Water-.20f && y<Water+.47f)
+                                for(int m=0;m<3;m++)
+                                    CommonReed(new Vector3(x+R(-.12f,.12f),y-.12f,z+R(-.12f,.12f)),R(1.18f,2.15f));
                         }
                     }
                     for(int k=0;k<3;k++)
                     {
                         float z=bank+sign*R(.3f,10);
-                        Tuft(new Vector3(x,Height(x,z),z),R(.26f,.65f),5);
+                        float y=Height(x,z);
+                        if(y>Water+.22f) HairGrass(new Vector3(x,y,z),R(.32f,.67f),7);
                     }
                 }
                 float distance=side==0?24:34;
@@ -296,24 +363,32 @@ internal sealed class WithamCountryside
                     float z=Bank(x,side)+sign*(distance+2*Mathf.Sin(x*.035f));
                     float y=Height(x,z);
                     if(y<3.9f || Noise(x*.038f,side*5)<.31f) continue;
-                    Crown(new Vector3(x,y+.67f,z),R(.94f,1.58f),rng.Next(1,4));
+                    // Common hawthorn (Crataegus monogyna) on higher ground.
+                    var foot=new Vector3(x,y,z);
+                    Stem(foot-Vector3.up*.22f,foot+Vector3.up*1.35f,.075f,0);
+                    Crown(foot+Vector3.up*.67f,R(.95f,1.36f),11);
+                    Crown(foot+Vector3.up*1.39f,R(.59f,.94f),2);
                 }
                 for(int i=0;i<6;i++)
                 {
-                    float x=begin+R(1,95),z=Bank(x,side)+sign*R(7,45);
+                    float x=begin+R(1,95),z=Bank(x,side)+sign*R(1,16);
                     float y=Height(x,z);
-                    if(y>4) Tree(new Vector3(x,y,z),R(6,14));
+                    if(y<Water+.2f || y>Water+2.35f) continue;
+                    var foot=new Vector3(x,y,z);
+                    if(y<Water+1.1f || R(0,1)<.43f) GreyWillow(foot,R(2.4f,5.6f));
+                    else Alder(foot,R(7,14));
                 }
             }
             var mesh=new Mesh { indexFormat=IndexFormat.UInt32 };
             mesh.SetVertices(verts); mesh.SetUVs(0,uv); mesh.SetTriangles(faces,0);
             mesh.RecalculateNormals(); mesh.RecalculateBounds();
-            Save(mesh,"Planting"+section+".asset");
+            Save(mesh,prefix+"Planting"+section+".asset");
             var group=new GameObject("Bank "+section,typeof(MeshFilter),typeof(MeshRenderer));
             group.transform.SetParent(root.transform,false);
             group.GetComponent<MeshFilter>().sharedMesh=mesh;
             group.GetComponent<MeshRenderer>().sharedMaterial=mat;
             verts.Clear(); faces.Clear(); uv.Clear();
         }
+        return root;
     }
 }
