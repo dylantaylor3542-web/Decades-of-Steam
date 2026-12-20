@@ -14,6 +14,16 @@ internal sealed class LincolnOverlay : EditorWindow
     [MenuItem("Decades of Steam/Historical Map")]
     static void Open() => GetWindow<LincolnOverlay>("Lincoln map").Show();
 
+    internal static void ResetForTerrain(Terrain target)
+    {
+        var window = GetWindow<LincolnOverlay>("Lincoln map");
+        window.terrain = target;
+        window.east = window.north = window.angle = 0;
+        window.visible = true;
+        window.Build();
+        window.Show();
+    }
+
     void OnEnable() { SceneView.duringSceneGui += Draw; }
     void OnDisable()
     {
