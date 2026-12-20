@@ -77,8 +77,9 @@ internal sealed class LincolnOverlay : EditorWindow
         ink = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
         ink.SetTexture("_Map",map);
         var d = terrain.terrainData;
-        int n = d.heightmapResolution;
-        float[,] h = d.GetHeights(0,0,n,n);
+        // Keep the editor-only drawing mesh small even with 4097 terrain samples.
+        int n = Mathf.Min(513,d.heightmapResolution);
+        float[,] h = d.GetInterpolatedHeights(0,0,n,n,1f/(n-1),1f/(n-1));
         var v = new Vector3[n*n];
         var uv = new Vector2[v.Length];
         var indices = new int[6*(n-1)*(n-1)];
@@ -88,7 +89,7 @@ internal sealed class LincolnOverlay : EditorWindow
         {
             int i = z*n+x;
             uv[i] = new Vector2(x,z)/(n-1);
-            v[i] = new Vector3(uv[i].x*d.size.x,h[z,x]*d.size.y+.4f,uv[i].y*d.size.z);
+            v[i] = new Vector3(uv[i].x*d.size.x,h[z,x]+.4f,uv[i].y*d.size.z);
             if (x==n-1 || z==n-1) continue;
             indices[k++]=i; indices[k++]=i+n; indices[k++]=i+1;
             indices[k++]=i+1; indices[k++]=i+n; indices[k++]=i+n+1;
