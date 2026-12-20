@@ -6,7 +6,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.SceneManagement;
 
-internal sealed class WithamCountryside
+internal sealed partial class WithamCountryside
 {
     const string Folder = "Assets/WithamStudy";
     const string ScenePath = Folder + "/WithamStudy.unity";
