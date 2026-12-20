@@ -56,16 +56,17 @@ internal static class CanwickRoad
 
     // Route stations are one metre apart. Project nearby height samples onto
     // the nearest segment so the road can turn without stretching its width.
-    static void Grade(TerrainData data,Vector3 origin,Vector3[] line)
+    static void Grade(TerrainData data,Vector3 origin,Vector3[] line,int split=-1)
     {
         float step = data.heightmapScale.x;
-        int x0 = Mathf.FloorToInt((1180-origin.x)/step), z0 = Mathf.FloorToInt((-1500-origin.z)/step);
-        int w = Mathf.CeilToInt(1200/step), h = Mathf.CeilToInt(320/step);
+        int x0 = Mathf.FloorToInt(((split<0?1180:780)-origin.x)/step), z0 = Mathf.FloorToInt(((split<0?-1500:-1920)-origin.z)/step);
+        int w = Mathf.CeilToInt((split<0?1200:560)/step), h = Mathf.CeilToInt((split<0?320:1100)/step);
         var heights = data.GetHeights(x0,z0,w,h);
         var distances = new float[h,w];
         var target = new float[h,w];
         for (int i=1;i<line.Length;i++)
         {
+            if(i==split) continue;
             var a = line[i-1];
             var dir = line[i]-a;
             float u = (a.x-origin.x)/step-x0, v = (a.z-origin.z)/step-z0;
@@ -79,7 +80,8 @@ internal static class CanwickRoad
                 float d=Mathf.Sqrt(x*x+z*z);
                 if(d>=10 || (distances[j,k]>0 && d+1>=distances[j,k])) continue;
                 distances[j,k]=d+1;
-                target[j,k]=(a.y+f*dir.y-.04f-.022f*d-origin.y)/data.size.y;
+                float cut=split<0 ? 0 : .14f*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(6,19,Vector3.Distance(a,line[Turn]))));
+                target[j,k]=(a.y+f*dir.y-cut-.04f-.022f*d-origin.y)/data.size.y;
             }
         }
         for(int j=0;j<h;j++) for(int k=0;k<w;k++)
@@ -191,32 +193,7 @@ internal static class CanwickRoad
         var shader=Shader.Find("Universal Render Pipeline/Lit");
         if(!shader) throw new IOException("URP Lit is missing");
 
-        float[] offsets={-4.5f,-3.35f,-2.75f,-1.4f,0,1.4f,2.75f,3.35f,4.5f};
-        int w=offsets.Length;
-        var verts=new Vector3[line.Length*w];
-        var uv=new Vector2[verts.Length];
-        var indices=new int[6*(w-1)*(line.Length-1)];
-        int next=0;
-        for(int i=0;i<line.Length;i++)
-        {
-            var forward=line[Mathf.Min(i+1,line.Length-1)]-line[Mathf.Max(0,i-1)];
-            var side=Vector3.Cross(forward,Vector3.up).normalized;
-            for(int j=0;j<w;j++)
-            {
-                int k=i*w+j;
-                float d=Mathf.Abs(offsets[j]);
-                var point=line[i]+side*offsets[j];
-                point.y-=.022f*d+Mathf.Max(0,d-2.75f)*.035f;
-                if(j==0 || j==w-1) point.y-=.32f;
-                verts[k]=point;
-                uv[k]=new Vector2(.5f+offsets[j]/9,i/9f);
-                if(i==0 || j==0) continue;
-                indices[next++]=k-w-1; indices[next++]=k-w; indices[next++]=k;
-                indices[next++]=k-w-1; indices[next++]=k; indices[next++]=k-1;
-            }
-        }
-        var mesh=new Mesh {vertices=verts,uv=uv,triangles=indices};
-        mesh.RecalculateNormals(); mesh.RecalculateBounds();
+        var mesh=Ribbon(line);
         var texture=Surface();
         var mat=new Material(shader);
         mat.SetTexture("_BaseMap",texture);
@@ -243,5 +220,114 @@ internal static class CanwickRoad
         road.AddComponent<MeshCollider>().sharedMesh=mesh;
         Undo.RegisterCreatedObjectUndo(road,Root);
         Undo.CollapseUndoOperations(group);
+    }
+
+    const int Turn=716, Split=1134;
+    const string Hill="Canwick hill and junction";
+
+    static Mesh Ribbon(Vector3[] line,bool main=false,Vector3[] trunk=null,Vector3[] existing=null)
+    {
+        float[] offsets={-4.5f,-3.35f,-2.75f,-1.4f,0,1.4f,2.75f,3.35f,4.5f};
+        int w=offsets.Length;
+        var verts=new Vector3[line.Length*w];
+        var uv=new Vector2[verts.Length];
+        var indices=new int[6*(w-1)*(line.Length-1)];
+        int next=0;
+        for(int i=0;i<line.Length;i++)
+        {
+            var forward=line[Mathf.Min(i+1,line.Length-1)]-line[Mathf.Max(0,i-1)];
+            var side=Vector3.Cross(forward,Vector3.up).normalized;
+            for(int j=0;j<w;j++)
+            {
+                int k=i*w+j;
+                float d=Mathf.Abs(offsets[j]);
+                var point=line[i]+side*offsets[j];
+                point.y-=.022f*d+Mathf.Max(0,d-2.75f)*.035f;
+                if(j==0 || j==w-1) point.y-=.32f;
+                if(trunk!=null)
+                {
+                    // Stitch nine points across the mouth to eight main-road segments.
+                    if(i<14)
+                    {
+                        var end=line[14]+Vector3.Cross(line[15]-line[13],Vector3.up).normalized*offsets[j];
+                        end.y+=point.y-line[i].y;
+                        point=Vector3.Lerp(trunk[(Turn+4-j)*w+6],end,i/14f);
+                    }
+                    if(i==line.Length-1) point=existing[j];
+                }
+                verts[k]=point;
+                uv[k]=new Vector2(.5f+offsets[j]/9,i/9f);
+                if(i==0 || j==0) continue;
+                if(main && i>Turn-4 && i<=Turn+4 && j>6) continue;
+                indices[next++]=k-w-1; indices[next++]=k-w; indices[next++]=k;
+                indices[next++]=k-w-1; indices[next++]=k; indices[next++]=k-1;
+            }
+        }
+        System.Array.Resize(ref indices,next);
+        var mesh=new Mesh {vertices=verts,uv=uv,triangles=indices};
+        mesh.RecalculateNormals(); mesh.RecalculateBounds();
+        return mesh;
+    }
+
+    [MenuItem("Decades of Steam/Canwick Junction")]
+    static void Junction()
+    {
+        var scene=SceneManager.GetActiveScene();
+        var t=GameObject.Find("Lincoln 1930 - terrain preview")?.GetComponent<Terrain>();
+        var col=t ? t.GetComponent<TerrainCollider>() : null;
+        var park=GameObject.Find(Root);
+        if(EditorApplication.isPlayingOrWillChangePlaymode || scene.path!=Study+"WithamStudy.unity" ||
+           SceneManager.sceneCount!=1 || !park || !t || !col || !t.terrainData ||
+           col.terrainData!=t.terrainData || !GameObject.Find("Canwick parkland and fields"))
+        {
+            EditorUtility.DisplayDialog(Hill,"Open the Witham study with the road and fields first.","OK");
+            return;
+        }
+        var points=System.Array.ConvertAll(File.ReadAllLines("Assets/Editor/CanwickHill.csv"),row=>{
+            var a=System.Array.ConvertAll(row.Split(','),v=>float.Parse(v,CultureInfo.InvariantCulture));
+            return new Vector3(a[0],a[1],a[2]);
+        });
+        if(!GameObject.Find(Hill))
+        {
+            if(scene.isDirty) { EditorUtility.DisplayDialog(Hill,"Save the scene first.","OK"); return; }
+            if(!EditorUtility.DisplayDialog(Hill,"Extend the road to a junction and add the hill route on a copy of the terrain?","Build","Cancel")) return;
+            try
+            {
+                EditorUtility.DisplayProgressBar(Hill,"Grading the hill and joining the roads",.4f);
+                var path=AssetDatabase.GenerateUniqueAssetPath(Study+"CanwickHill");
+                if(string.IsNullOrEmpty(AssetDatabase.CreateFolder("Assets/WithamStudy",Path.GetFileName(path))))
+                    throw new IOException("Unable to create hill folder");
+                var data=CopyPaintedTerrain(t.terrainData,path+"/Hill.asset");
+                Grade(data,t.transform.position,points,Split);
+                EditorUtility.SetDirty(data);
+                var main=Ribbon(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Take(points,Split)),true);
+                var link=Ribbon(System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Skip(points,Split)),
+                    false,main.vertices,park.GetComponent<MeshFilter>().sharedMesh.vertices);
+                AssetDatabase.CreateAsset(main,path+"/Main.asset");
+                AssetDatabase.CreateAsset(link,path+"/Link.asset");
+                AssetDatabase.SaveAssets();
+                if(!AssetDatabase.Contains(main)||!AssetDatabase.Contains(link)) throw new IOException("Could not save road meshes");
+                var root=new GameObject(Hill);
+                foreach(var mesh in new[]{main,link})
+                {
+                    var obj=new GameObject(mesh==main?"Hill road":"Park approach");
+                    obj.transform.SetParent(root.transform,false);
+                    obj.AddComponent<MeshFilter>().sharedMesh=mesh;
+                    obj.AddComponent<MeshRenderer>().sharedMaterial=park.GetComponent<MeshRenderer>().sharedMaterial;
+                    obj.AddComponent<MeshCollider>().sharedMesh=mesh;
+                }
+                Undo.IncrementCurrentGroup();
+                int group=Undo.GetCurrentGroup();
+                Undo.RegisterCreatedObjectUndo(root,Hill);
+                Undo.RecordObjects(new Object[]{t,col},Hill);
+                t.terrainData=data; col.terrainData=data; t.Flush();
+                Undo.CollapseUndoOperations(group);
+                Debug.Log("Canwick junction ready. Save the scene to keep it.");
+            }
+            catch(System.Exception e) { Debug.LogException(e); EditorUtility.DisplayDialog(Hill,e.Message,"OK"); return; }
+            finally { EditorUtility.ClearProgressBar(); }
+        }
+        var view=SceneView.lastActiveSceneView;
+        if(view) view.LookAt(points[Turn],Quaternion.Euler(40,-65,0),62,false,true);
     }
 }
