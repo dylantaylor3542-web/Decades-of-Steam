@@ -114,12 +114,83 @@ internal static class CanwickRoad
         return tex;
     }
 
+    // Copy the serialized asset including Unity's embedded splat textures.
+    // Instantiating just the TerrainData can leave those references unsaved.
+    static TerrainData CopyPaintedTerrain(TerrainData source,string destination)
+    {
+        if (!source || source.alphamapLayers < 3)
+            throw new IOException("Witham study terrain layers are missing.");
+        AssetDatabase.SaveAssets();
+        if (!AssetDatabase.CopyAsset(AssetDatabase.GetAssetPath(source),destination))
+            throw new IOException("Unable to copy the painted terrain.");
+        var copy=AssetDatabase.LoadAssetAtPath<TerrainData>(destination);
+        if (!copy || copy.alphamapLayers!=source.alphamapLayers ||
+            copy.alphamapResolution!=source.alphamapResolution || copy.alphamapTextureCount==0)
+            throw new IOException("The copied terrain is missing its paint data.");
+        foreach (var texture in copy.alphamapTextures)
+            if (!texture || AssetDatabase.GetAssetPath(texture)!=destination)
+                throw new IOException("Terrain paint texture is missing or shared.");
+        // The original study blends pasture and meadow across the entire map.
+        var sample=copy.GetAlphamaps(copy.alphamapWidth/2,copy.alphamapHeight/2,64,64);
+        for(int y=0;y<64;y++) for(int x=0;x<64;x++)
+            if(sample[y,x,1]>.01f) return copy;
+        throw new IOException("The source meadow paint appears empty. The scene was left unchanged.");
+    }
+
+    [MenuItem("Decades of Steam/Repair Canwick Ground")]
+    static void Repair()
+    {
+        var scene=SceneManager.GetActiveScene();
+        var ground=GameObject.Find("Lincoln 1930 - terrain preview");
+        var t=ground ? ground.GetComponent<Terrain>() : null;
+        var c=ground ? ground.GetComponent<TerrainCollider>() : null;
+        const string original=Study+"StudyTerrain.asset";
+        var source=AssetDatabase.LoadAssetAtPath<TerrainData>(original);
+        if(EditorApplication.isPlayingOrWillChangePlaymode || SceneManager.sceneCount!=1 ||
+           scene.path!=Study+"WithamStudy.unity" || !GameObject.Find(Root) ||
+           !t || !c || !source || !t.terrainData || t.terrainData!=c.terrainData ||
+           t.terrainData==source || t.terrainData.size!=source.size ||
+           t.terrainData.heightmapResolution!=source.heightmapResolution)
+        {
+            EditorUtility.DisplayDialog(Root,"Open WithamStudy with the built road and matching terrain collider first.","OK");
+            return;
+        }
+        if(!EditorUtility.DisplayDialog(Root,"Restore the original Witham grass, meadow and silt on a new terrain copy? This keeps the current heights and leaves the old asset intact. Custom painting on the road copy will not carry over.","Repair","Cancel")) return;
+        try
+        {
+            var current=t.terrainData;
+            string path=AssetDatabase.GenerateUniqueAssetPath(Study+"CanwickRestored.asset");
+            EditorUtility.DisplayProgressBar(Root,"Copying the original ground textures",.1f);
+            var restored=CopyPaintedTerrain(source,path);
+            int n=current.heightmapResolution;
+            for(int y=0;y<n;y+=256)
+            {
+                EditorUtility.DisplayProgressBar(Root,"Keeping road and bank heights",.2f+.7f*y/n);
+                restored.SetHeightsDelayLOD(0,y,current.GetHeights(0,y,n,Mathf.Min(256,n-y)));
+            }
+            restored.SyncHeightmap();
+            EditorUtility.SetDirty(restored);
+            AssetDatabase.SaveAssets();
+            Undo.RecordObjects(new Object[]{t,c},"Restore Canwick ground");
+            t.terrainData=restored;
+            c.terrainData=restored;
+            t.Flush();
+            SceneView.RepaintAll();
+            Debug.Log("Canwick ground restored. Save the scene to keep it.");
+        }
+        catch(System.Exception ex)
+        {
+            Debug.LogException(ex);
+            EditorUtility.DisplayDialog(Root,ex.Message,"OK");
+        }
+        finally { EditorUtility.ClearProgressBar(); }
+    }
+
     static void Build(Terrain t,TerrainCollider collider,Vector3[] line)
     {
         var shader=Shader.Find("Universal Render Pipeline/Lit");
         if(!shader) throw new IOException("URP Lit is missing");
-        var data=Object.Instantiate(t.terrainData);
-        Grade(data,t.transform.position,line);
+
         float[] offsets={-4.5f,-3.35f,-2.75f,-1.4f,0,1.4f,2.75f,3.35f,4.5f};
         int w=offsets.Length;
         var verts=new Vector3[line.Length*w];
@@ -153,7 +224,9 @@ internal static class CanwickRoad
         string folder=AssetDatabase.GenerateUniqueAssetPath(Study+"Canwick");
         if(string.IsNullOrEmpty(AssetDatabase.CreateFolder("Assets/WithamStudy",Path.GetFileName(folder))))
             throw new IOException("Cannot create road folder");
-        AssetDatabase.CreateAsset(data,folder+"/GradedTerrain.asset");
+        var data=CopyPaintedTerrain(t.terrainData,folder+"/GradedTerrain.asset");
+        Grade(data,t.transform.position,line);
+        EditorUtility.SetDirty(data);
         AssetDatabase.CreateAsset(texture,folder+"/Aggregate.asset");
         AssetDatabase.CreateAsset(mat,folder+"/Road.mat");
         AssetDatabase.CreateAsset(mesh,folder+"/Road.asset");
