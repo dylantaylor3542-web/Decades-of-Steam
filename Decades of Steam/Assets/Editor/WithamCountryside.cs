@@ -170,7 +170,7 @@ internal sealed class WithamCountryside
     TerrainLayer Layer(string name,Color dark,Color light,float tile)
     {
         const int n=256;
-        var tex=new Texture2D(n,n,TextureFormat.RGBA32,true);
+        var tex=new Texture2D(n,n,TextureFormat.RGB24,true);
         var pixels=new Color32[n*n];
         for(int y=0;y<n;y++) for(int x=0;x<n;x++)
         {
@@ -182,6 +182,64 @@ internal sealed class WithamCountryside
         Save(tex,name+".asset");
         return Save(new TerrainLayer {diffuseTexture=tex,tileSize=Vector2.one*tile,smoothness=.04f},name+".terrainlayer");
     }
+    // Keep the original layers intact. An opaque RGBA texture can supply
+    // maximum smoothness in Terrain Lit even when layer smoothness is low.
+    [MenuItem("Decades of Steam/Matte Countryside")]
+    static void Matte()
+    {
+        var scene=SceneManager.GetActiveScene();
+        var ground=GameObject.Find(Ground);
+        var t=ground ? ground.GetComponent<Terrain>() : null;
+        if(EditorApplication.isPlayingOrWillChangePlaymode || scene.path!=ScenePath ||
+           SceneManager.sceneCount!=1 || !t || !t.terrainData ||
+           !AssetDatabase.GetAssetPath(t.terrainData).StartsWith(Folder+"/"))
+        {
+            EditorUtility.DisplayDialog("Countryside","Open the Witham study outside Play mode first.","OK");
+            return;
+        }
+        var terrainData=t.terrainData;
+        var layers=terrainData.terrainLayers;
+        var names=new[]{"Pasture","Meadow","Silt"};
+        if(layers.Length!=3) { Debug.LogWarning("Expected three Witham layers."); return; }
+        bool done=true;
+        for(int i=0;i<3;i++)
+        {
+            if(!layers[i] || !layers[i].diffuseTexture ||
+               !AssetDatabase.GetAssetPath(layers[i]).EndsWith("/"+names[i]+".terrainlayer") ||
+               !layers[i].diffuseTexture.isReadable)
+            {
+                Debug.LogWarning("Expected readable Witham textures. No layers changed.");
+                return;
+            }
+            if(layers[i].diffuseTexture.format!=TextureFormat.RGB24) done=false;
+        }
+        if(done) { Debug.Log("Matte countryside already applied."); return; }
+        string folder=AssetDatabase.GenerateUniqueAssetPath(Folder+"/Matte");
+        if(string.IsNullOrEmpty(AssetDatabase.CreateFolder(Folder,Path.GetFileName(folder))))
+            throw new IOException("Unable to create matte layer folder");
+        for(int i=0;i<3;i++)
+        {
+            var layer=Object.Instantiate(layers[i]);
+            var src=layer.diffuseTexture;
+            var rgb=new Texture2D(src.width,src.height,TextureFormat.RGB24,true);
+            rgb.SetPixels(src.GetPixels());
+            rgb.Apply();
+            rgb.anisoLevel=src.anisoLevel;
+            string prefix=Path.GetFileName(folder)+"/"+names[i];
+            layer.diffuseTexture=Save(rgb,prefix+".asset");
+            layer.smoothness=.04f;
+            layer.metallic=0;
+            layers[i]=Save(layer,prefix+".terrainlayer");
+        }
+        terrainData.SetTerrainLayersRegisterUndo(layers,"Matte countryside");
+        terrainData.SetBaseMapDirty();
+        EditorUtility.SetDirty(terrainData);
+        t.Flush();
+        AssetDatabase.SaveAssets();
+        SceneView.RepaintAll();
+        Debug.Log("Matte countryside applied. Ground textures refreshed.");
+    }
+
     void Paint()
     {
         data.terrainLayers=new[]{
